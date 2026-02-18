@@ -7,26 +7,27 @@ import {
   Trash2, 
   LogOut, 
   Plus, 
-  BarChart3,
-  Users,
-  Lock,
-  Filter,
-  Edit2,
-  Save,
-  X,
-  Loader2
+  BarChart3, 
+  Users, 
+  Lock, 
+  Filter, 
+  Edit2, 
+  Save, 
+  X, 
+  Loader2,
+  Fingerprint 
 } from 'lucide-react';
 import { 
   INSTITUTE_QUESTIONS, 
   DEPARTMENT_QUESTIONS, 
   SYLLABUS_QUESTIONS, 
-  TEACHER_QUESTIONS,
-  PARENT_QUESTIONS,
-  ALUMNI_QUESTIONS,
-  ALUMNI_SATISFACTION,
-  TEACHER_SYLLABUS_QUESTIONS,
-  SATISFACTION_QUESTIONS,
-  DOMAIN_DATA
+  TEACHER_QUESTIONS, 
+  PARENT_QUESTIONS, 
+  ALUMNI_QUESTIONS, 
+  ALUMNI_SATISFACTION, 
+  TEACHER_SYLLABUS_QUESTIONS, 
+  SATISFACTION_QUESTIONS, 
+  DOMAIN_DATA 
 } from '../constants';
 
 interface AdminPanelProps {
@@ -58,17 +59,17 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
       const fetchData = async () => {
         setIsLoading(true);
         
-        // 1. Fetch Feedback (Map Supabase columns to FeedbackData type)
-        const { data: feedbackData, error: feedbackError } = await supabase
+        // 1. Fetch Feedback
+        const { data: feedbackData } = await supabase
           .from('feedback')
           .select('*')
-          .order('timestamp', { ascending: false });
+          .order('created_at', { ascending: false }); // Changed timestamp to created_at if using Supabase defaults
 
         if (feedbackData) {
           const mappedData: FeedbackData[] = feedbackData.map((item: any) => ({
             id: item.id,
             stakeholderType: item.stakeholder_type,
-            timestamp: item.timestamp,
+            timestamp: item.created_at || item.timestamp,
             basicInfo: item.basic_info,
             syllabusFeedback: item.syllabus_feedback,
             teacherRatings: item.teacher_ratings,
@@ -79,7 +80,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
         }
 
         // 2. Fetch Teachers
-        const { data: teacherData, error: teacherError } = await supabase
+        const { data: teacherData } = await supabase
           .from('teachers')
           .select('*');
         
@@ -244,21 +245,25 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     link.download = `KKU_${selectedDomain}_Analysis_${new Date().toLocaleDateString().replace(/\//g, '-')}.doc`;
     link.click();
   };
-
-
+  
   const handleSaveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!teacherForm.name || !teacherForm.domain || !teacherForm.program) {
-      return alert("All fields are required.");
+    // Validation: ID is now mandatory
+    if (!teacherForm.id || !teacherForm.name || !teacherForm.domain || !teacherForm.program) {
+      return alert("All fields (including Faculty ID) are required.");
     }
     
     setIsSavingTeacher(true);
 
     if (editingTeacherId) {
-      // UPDATE
       const { error } = await supabase
         .from('teachers')
-        .update(teacherForm)
+        .update({
+           name: teacherForm.name,
+           domain: teacherForm.domain,
+           program: teacherForm.program,
+           specialization: teacherForm.specialization
+        })
         .eq('id', editingTeacherId);
       
       if (error) alert("Error updating teacher");
@@ -266,10 +271,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
         setTeachers(prev => prev.map(t => t.id === editingTeacherId ? teacherForm : t));
       }
     } else {
-      const { id, ...newTeacherPayload } = teacherForm; 
+      // INSERT: We MUST send the ID because we turned off auto-generation
       const { data: newT, error } = await supabase
         .from('teachers')
-        .insert([newTeacherPayload])
+        .insert([teacherForm]) // Send the whole form including ID
         .select();
         
       if (error) alert("Error creating teacher: " + error.message);
@@ -288,7 +293,6 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     setEditingTeacherId(teacher.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
 
   const handleDeleteTeacher = async (id: string) => {
     if(!confirm("Confirm deletion?")) return;
@@ -347,6 +351,21 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
               {editingTeacherId ? 'Edit Faculty Record' : 'Register New Faculty Member'}
             </h4>
             <form onSubmit={handleSaveTeacher} className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              
+              {/* --- ADDED: Faculty ID Input --- */}
+              <div className="space-y-2">
+                <label className="text-[10px] font-black text-[#003366] uppercase tracking-widest ml-2 flex items-center gap-1"><Fingerprint size={10} /> Faculty ID / Emp Code</label>
+                <input 
+                  type="text" 
+                  className={`w-full p-4 border-2 border-[#003366]/10 rounded-2xl outline-none font-bold text-[#003366] ${editingTeacherId ? 'bg-slate-200 cursor-not-allowed' : 'bg-white'}`} 
+                  placeholder="e.g. CSE-001" 
+                  value={teacherForm.id} 
+                  onChange={(e) => setTeacherForm({...teacherForm, id: e.target.value})}
+                  disabled={!!editingTeacherId} // Disable editing ID once created
+                />
+              </div>
+              {/* ------------------------------- */}
+
               <div className="space-y-2">
                 <label className="text-[10px] font-black text-[#003366] uppercase tracking-widest ml-2">Full Legal Name</label>
                 <input type="text" className="w-full p-4 bg-white border-2 border-[#003366]/10 rounded-2xl outline-none font-bold text-[#003366]" placeholder="Full Name" value={teacherForm.name} onChange={(e) => setTeacherForm({...teacherForm, name: e.target.value})} />
@@ -387,7 +406,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
             <table className="w-full text-sm">
               <thead className="bg-[#003366] text-white">
                 <tr>
-                  <th className="p-5 text-left text-white font-black">ID (Auto)</th>
+                  <th className="p-5 text-left text-white font-black">ID</th>
                   <th className="p-5 text-left text-white font-black">Name</th>
                   <th className="p-5 text-left text-white font-black">Domain</th>
                   <th className="p-5 text-left text-white font-black">Program</th>
@@ -399,7 +418,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
                   <tr><td colSpan={5} className="p-20 text-center font-black text-slate-300 italic">No faculty records found.</td></tr>
                 ) : teachers.map(t => (
                   <tr key={t.id} className="border-b border-slate-100 hover:bg-blue-50/50 transition duration-150">
-                    <td className="p-5 font-black text-[#003366] text-xs opacity-50">{t.id.substring(0,8)}...</td>
+                    <td className="p-5 font-black text-[#003366] text-xs">{t.id}</td>
                     <td className="p-5 font-bold text-[#003366]">{t.name}</td>
                     <td className="p-5 font-bold text-blue-800">{t.domain}</td>
                     <td className="p-5 font-medium text-slate-600">{t.program}</td>
