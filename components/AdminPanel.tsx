@@ -63,13 +63,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
         const { data: feedbackData, error: feedbackError } = await supabase
           .from('feedback')
           .select('*')
-          .order('timestamp', { ascending: false });
-
+          .order('created_at', { ascending: false });
         if (feedbackData) {
           const mappedData: FeedbackData[] = feedbackData.map((item: any) => ({
             id: item.id,
             stakeholderType: item.stakeholder_type,
-            timestamp: item.timestamp,
+            timestamp: item.created_at,
             basicInfo: item.basic_info,
             syllabusFeedback: item.syllabus_feedback,
             teacherRatings: item.teacher_ratings,
