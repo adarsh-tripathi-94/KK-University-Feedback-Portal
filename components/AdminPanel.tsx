@@ -7,27 +7,27 @@ import {
   Trash2, 
   LogOut, 
   Plus, 
-  BarChart3, 
-  Users, 
-  Lock, 
-  Filter, 
-  Edit2, 
-  Save, 
-  X, 
+  BarChart3,
+  Users,
+  Lock,
+  Filter,
+  Edit2,
+  Save,
+  X,
   Loader2,
-  Fingerprint 
+  Download
 } from 'lucide-react';
 import { 
   INSTITUTE_QUESTIONS, 
   DEPARTMENT_QUESTIONS, 
   SYLLABUS_QUESTIONS, 
-  TEACHER_QUESTIONS, 
-  PARENT_QUESTIONS, 
-  ALUMNI_QUESTIONS, 
-  ALUMNI_SATISFACTION, 
-  TEACHER_SYLLABUS_QUESTIONS, 
-  SATISFACTION_QUESTIONS, 
-  DOMAIN_DATA 
+  TEACHER_QUESTIONS,
+  PARENT_QUESTIONS,
+  ALUMNI_QUESTIONS,
+  ALUMNI_SATISFACTION,
+  TEACHER_SYLLABUS_QUESTIONS,
+  SATISFACTION_QUESTIONS,
+  DOMAIN_DATA
 } from '../constants';
 
 interface AdminPanelProps {
@@ -59,17 +59,17 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
       const fetchData = async () => {
         setIsLoading(true);
         
-        // 1. Fetch Feedback
-        const { data: feedbackData } = await supabase
+        // 1. Fetch Feedback (Map Supabase columns to FeedbackData type)
+        const { data: feedbackData, error: feedbackError } = await supabase
           .from('feedback')
           .select('*')
-          .order('created_at', { ascending: false }); // Changed timestamp to created_at if using Supabase defaults
+          .order('timestamp', { ascending: false });
 
         if (feedbackData) {
           const mappedData: FeedbackData[] = feedbackData.map((item: any) => ({
             id: item.id,
             stakeholderType: item.stakeholder_type,
-            timestamp: item.created_at || item.timestamp,
+            timestamp: item.timestamp,
             basicInfo: item.basic_info,
             syllabusFeedback: item.syllabus_feedback,
             teacherRatings: item.teacher_ratings,
@@ -80,7 +80,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
         }
 
         // 2. Fetch Teachers
-        const { data: teacherData } = await supabase
+        const { data: teacherData, error: teacherError } = await supabase
           .from('teachers')
           .select('*');
         
@@ -214,6 +214,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     XLSX.writeFile(wb, `KKU_${selectedDomain}_Analysis_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
+  
+
   const exportWordReport = () => {
     if (!selectedDomain) return alert("Please select a domain first.");
     const domainDataFiltered = data.filter(d => d.basicInfo.domain === selectedDomain);
@@ -245,25 +247,102 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     link.download = `KKU_${selectedDomain}_Analysis_${new Date().toLocaleDateString().replace(/\//g, '-')}.doc`;
     link.click();
   };
-  
+
+  const exportIndividualWordReport = (submission: FeedbackData) => {
+    const categories = getCategorizedQuestions(submission.stakeholderType);
+    const allRatings: Record<string, any> = { 
+      ...submission.syllabusFeedback, 
+      ...submission.departmentFeedback, 
+      ...submission.instituteFeedback 
+    };
+
+    const safeName = submission.stakeholderType === StakeholderType.PARENT 
+      ? `Parent: ${submission.basicInfo.parentName} / Ward: ${submission.basicInfo.name}` 
+      : submission.basicInfo.name;
+
+    // 1. Build Teacher Evaluation HTML separately
+    let teacherHtml = '';
+    if (submission.stakeholderType === StakeholderType.STUDENT && submission.teacherRatings && submission.teacherRatings.length > 0) {
+      submission.teacherRatings.forEach(tr => {
+        let rows = categories['Teacher Evaluation'].map(q => {
+          const rating = tr.ratings[q] !== undefined ? tr.ratings[q] : 'N/A';
+          return `<tr><td style="text-align:left;">${q}</td><td class="response-cell">${rating}</td></tr>`;
+        }).join('');
+
+        teacherHtml += `<div class="cat-title">Teacher Evaluation: ${tr.name}</div>
+                        <table><thead><tr><th style="text-align:left; width: 80%;">Question</th><th>Score</th></tr></thead>
+                        <tbody>${rows}</tbody></table>`;
+      });
+    }
+
+    // 2. Build remaining categories HTML
+    let categoriesHtml = '';
+    Object.entries(categories).forEach(([catName, questions]) => {
+      if (catName !== 'Teacher Evaluation') {
+        let rows = questions.map(q => {
+          const rating = allRatings[q] !== undefined ? allRatings[q] : 'N/A';
+          return `<tr><td style="text-align:left;">${q}</td><td class="response-cell">${rating}</td></tr>`;
+        }).join('');
+        
+        categoriesHtml += `<div class="cat-title">${catName}</div>
+                           <table><thead><tr><th style="text-align:left; width: 80%;">Question</th><th>Score</th></tr></thead>
+                           <tbody>${rows}</tbody></table>`;
+      }
+    });
+
+    // 3. Assemble final content safely
+    let content = `<html><head><meta charset="utf-8"><style>
+      body { font-family: 'Times New Roman', serif; color: #003366; padding: 20px; } 
+      table { width: 100%; border-collapse: collapse; margin-bottom: 25px; border: 1.5pt solid #003366; } 
+      th { background-color: #003366; color: white; padding: 12px; border: 1pt solid #003366; font-size: 11pt; } 
+      td { padding: 10px; border: 1pt solid #003366; color: #003366; font-weight: bold; } 
+      .section-title { font-size: 24pt; font-weight: bold; border-bottom: 3pt solid #003366; margin-top: 40px; text-align: center; } 
+      .cat-title { font-size: 16pt; font-weight: bold; color: white; background: #003366; padding: 8px; margin-top: 20px; text-transform: uppercase; } 
+      .header-info { margin-bottom: 30px; border: 1pt solid #003366; padding: 15px; }
+      .response-cell { text-align: center; background-color: #f0f4f8; font-size: 16pt; width: 60px; }
+    </style></head><body>
+      <h1 style="text-align:center; font-size: 48pt;">K.K. University</h1>
+      <h2 style="text-align:center; font-size: 36pt;">Individual Feedback Report</h2>
+      <hr/>
+      <div class="header-info">
+        <p><strong>Name / Ward Details:</strong> ${safeName}</p>
+        <p><strong>Stakeholder Type:</strong> ${submission.stakeholderType.toUpperCase()}</p>
+        <p><strong>Program:</strong> ${submission.basicInfo.program}</p>
+        <p><strong>Domain:</strong> ${submission.basicInfo.domain}</p>
+        <p><strong>Submitted:</strong> ${new Date(submission.timestamp).toLocaleString()}</p>
+      </div>
+      <div class="section-title">FEEDBACK RESPONSES</div>
+      ${teacherHtml}
+      ${categoriesHtml}
+    </body></html>`;
+    
+    // 4. Generate and download file
+    const blob = new Blob([content], { type: 'application/msword' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    
+    const safeFileName = submission.basicInfo.name.replace(/\s+/g, '_');
+    const dateStr = new Date().toISOString().split('T')[0];
+    link.download = `KKU_${safeFileName}_${submission.stakeholderType}_Feedback_${dateStr}.doc`;
+    
+    link.click();
+    URL.revokeObjectURL(url);
+  };  
+
   const handleSaveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Validation: ID is now mandatory
-    if (!teacherForm.id || !teacherForm.name || !teacherForm.domain || !teacherForm.program) {
-      return alert("All fields (including Faculty ID) are required.");
+    if (!teacherForm.name || !teacherForm.domain || !teacherForm.program) {
+      return alert("All fields are required.");
     }
     
     setIsSavingTeacher(true);
 
     if (editingTeacherId) {
+      // UPDATE
       const { error } = await supabase
         .from('teachers')
-        .update({
-           name: teacherForm.name,
-           domain: teacherForm.domain,
-           program: teacherForm.program,
-           specialization: teacherForm.specialization
-        })
+        .update(teacherForm)
         .eq('id', editingTeacherId);
       
       if (error) alert("Error updating teacher");
@@ -271,10 +350,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
         setTeachers(prev => prev.map(t => t.id === editingTeacherId ? teacherForm : t));
       }
     } else {
-      // INSERT: We MUST send the ID because we turned off auto-generation
+      const { id, ...newTeacherPayload } = teacherForm; 
       const { data: newT, error } = await supabase
         .from('teachers')
-        .insert([teacherForm]) // Send the whole form including ID
+        .insert([newTeacherPayload])
         .select();
         
       if (error) alert("Error creating teacher: " + error.message);
@@ -293,6 +372,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     setEditingTeacherId(teacher.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
 
   const handleDeleteTeacher = async (id: string) => {
     if(!confirm("Confirm deletion?")) return;
@@ -351,21 +431,6 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
               {editingTeacherId ? 'Edit Faculty Record' : 'Register New Faculty Member'}
             </h4>
             <form onSubmit={handleSaveTeacher} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* --- ADDED: Faculty ID Input --- */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-[#003366] uppercase tracking-widest ml-2 flex items-center gap-1"><Fingerprint size={10} /> Faculty ID / Emp Code</label>
-                <input 
-                  type="text" 
-                  className={`w-full p-4 border-2 border-[#003366]/10 rounded-2xl outline-none font-bold text-[#003366] ${editingTeacherId ? 'bg-slate-200 cursor-not-allowed' : 'bg-white'}`} 
-                  placeholder="e.g. CSE-001" 
-                  value={teacherForm.id} 
-                  onChange={(e) => setTeacherForm({...teacherForm, id: e.target.value})}
-                  disabled={!!editingTeacherId} // Disable editing ID once created
-                />
-              </div>
-              {/* ------------------------------- */}
-
               <div className="space-y-2">
                 <label className="text-[10px] font-black text-[#003366] uppercase tracking-widest ml-2">Full Legal Name</label>
                 <input type="text" className="w-full p-4 bg-white border-2 border-[#003366]/10 rounded-2xl outline-none font-bold text-[#003366]" placeholder="Full Name" value={teacherForm.name} onChange={(e) => setTeacherForm({...teacherForm, name: e.target.value})} />
@@ -406,7 +471,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
             <table className="w-full text-sm">
               <thead className="bg-[#003366] text-white">
                 <tr>
-                  <th className="p-5 text-left text-white font-black">ID</th>
+                  <th className="p-5 text-left text-white font-black">ID (Auto)</th>
                   <th className="p-5 text-left text-white font-black">Name</th>
                   <th className="p-5 text-left text-white font-black">Domain</th>
                   <th className="p-5 text-left text-white font-black">Program</th>
@@ -418,7 +483,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
                   <tr><td colSpan={5} className="p-20 text-center font-black text-slate-300 italic">No faculty records found.</td></tr>
                 ) : teachers.map(t => (
                   <tr key={t.id} className="border-b border-slate-100 hover:bg-blue-50/50 transition duration-150">
-                    <td className="p-5 font-black text-[#003366] text-xs">{t.id}</td>
+                    <td className="p-5 font-black text-[#003366] text-xs opacity-50">{t.id.substring(0,8)}...</td>
                     <td className="p-5 font-bold text-[#003366]">{t.name}</td>
                     <td className="p-5 font-bold text-blue-800">{t.domain}</td>
                     <td className="p-5 font-medium text-slate-600">{t.program}</td>
@@ -503,7 +568,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
                   <th className="p-5 text-left text-white">Stakeholder</th>
                   <th className="p-5 text-left text-white">Name / Ward Details</th>
                   <th className="p-5 text-left text-white">Domain</th>
-                  <th className="p-5 text-center text-white">Verification</th>
+                  {/* Changed "Verification" to "Individual Report" */}
+                  <th className="p-5 text-center text-white">Individual Report</th>
                 </tr>
               </thead>
               <tbody>
@@ -522,7 +588,16 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
                       ) : d.basicInfo.name}
                     </td>
                     <td className="p-5 font-bold text-blue-800">{d.basicInfo.domain}</td>
-                    <td className="p-5 text-center"><span className="px-4 py-2 bg-green-700 text-white rounded-lg text-[10px] font-black uppercase">SECURED</span></td>
+                    {/* Replaced 'SECURED' span with a download button */}
+                    <td className="p-5 text-center">
+                      <button 
+                        onClick={() => exportIndividualWordReport(d)}
+                        className="p-3 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition shadow-sm"
+                        title="Download Individual Feedback Report"
+                      >
+                        <Download size={18} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
