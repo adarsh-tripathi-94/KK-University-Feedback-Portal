@@ -327,11 +327,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     
     link.click();
     URL.revokeObjectURL(url);
-<<<<<<< HEAD
-  };  
-=======
-  };
->>>>>>> 6559bd2 (Added individual feedback download)
+  }
 
   const handleSaveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
