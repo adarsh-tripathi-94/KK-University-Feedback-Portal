@@ -338,10 +338,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onLogoUpdate }) => {
     setIsSavingTeacher(true);
 
     if (editingTeacherId) {
-      // UPDATE
+      // UPDATE: Destructure to separate the ID from the rest of the data
+      const { id, ...updatePayload } = teacherForm; 
+      
       const { error } = await supabase
         .from('teachers')
-        .update(teacherForm)
+        .update(updatePayload) // Send everything EXCEPT the ID
         .eq('id', editingTeacherId);
       
       if (error) alert("Error updating teacher");
